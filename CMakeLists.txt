@@ -194,7 +194,7 @@ if(MSVC)
 			"C4996" # The POSIX name for this item is deprecated.
 			        # Instead, use the ISO C and C++ conformant name
 		)
-	elseif(CMAKE_C_COMPILER_ID MATCHES "Intel")
+	elseif(CMAKE_C_COMPILER_ID MATCHES "IntelLLVM" OR CMAKE_C_COMPILER_ID MATCHES "Intel")
 		add_definitions(-D_CRT_SUPPRESS_RESTRICT)
 		set(MSVC_DISABLED_WARNINGS_LIST
 			"C111"  # Unreachable statement
@@ -216,6 +216,25 @@ if(MSVC)
 		${MSVC_DISABLED_WARNINGS_LIST})
 	string(REGEX REPLACE "[/-]W[1234][ ]?" "" CMAKE_C_FLAGS ${CMAKE_C_FLAGS})
 	set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -MP -W4 ${MSVC_DISABLED_WARNINGS_STR}")
+	if(CMAKE_C_COMPILER_ID MATCHES "IntelLLVM" OR CMAKE_C_COMPILER_ID MATCHES "Clang")
+		# List of LLVM/Clang-warnings to be silenced
+		set(LLVM_DISABLED_WARNINGS_LIST
+			"unused-parameter"
+			"unused-function"
+			"pointer-sign"
+			"deprecated-declarations"
+			"sign-compare"
+			"unterminated-string-initialization"
+			"cast-function-type-mismatch"
+			"missing-field-initializers"
+			"microsoft-enum-forward-reference"
+			"string-concatenation"
+		)
+		# List to string with "-Wno-" Prefix
+		foreach(_warning ${LLVM_DISABLED_WARNINGS_LIST})
+			set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wno-${_warning}")
+		endforeach()
+	endif()
 else()
 	set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wall")
 endif()
