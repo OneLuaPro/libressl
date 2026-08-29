@@ -15,10 +15,23 @@
 
 add_definitions(-DLIBRESSL_CRYPTO_INTERNAL)
 
+if(HOST_ASM_ELF_AARCH64)
+	set(CRYPTO_SRC ${CRYPTO_SRC} sha/sha1_aarch64.c sha/sha256_aarch64.c sha/sha512_aarch64.c)
+
+	set(
+		ASM_AARCH64_ELF_SRC
+		sha/sha1_aarch64_ce.S
+		sha/sha256_aarch64_ce.S
+		sha/sha256_aarch64_ce.S
+	)
+	set(CRYPTO_SRC ${CRYPTO_SRC} ${ASM_AARCH64_ELF_SRC})
+endif()
+
 if(HOST_ASM_ELF_X86_64)
 	set(CRYPTO_SRC ${CRYPTO_SRC} aes/aes_amd64.c)
 	set(CRYPTO_SRC ${CRYPTO_SRC} bn/arch/amd64/bn_arch.c)
 	set(CRYPTO_SRC ${CRYPTO_SRC} modes/gcm128_amd64.c)
+	set(CRYPTO_SRC ${CRYPTO_SRC} sha/sha1_amd64.c sha/sha256_amd64.c sha/sha512_amd64.c)
 
 	set(
 		ASM_X86_64_ELF_SRC
@@ -51,15 +64,20 @@ if(HOST_ASM_ELF_X86_64)
 		bn/arch/amd64/bignum_sqr_8_16_alt.S
 		bn/arch/amd64/bignum_sub.S
 		bn/arch/amd64/word_clz.S
+
+		sha/sha1_amd64_shani.S
+		sha/sha1_amd64_generic.S
+		sha/sha256_amd64_generic.S
+		sha/sha256_amd64_shani.S
+		sha/sha512_amd64_generic.S
 	)
-	add_definitions(-DAES_ASM)
-	add_definitions(-DBSAES_ASM)
-	add_definitions(-DVPAES_ASM)
-	add_definitions(-DOPENSSL_IA32_SSE2)
+	add_definitions(-DLIBRESSL_USE_AES_ASSEMBLY)
+	add_definitions(-DLIBRESSL_USE_BN_ASSEMBLY)
+	add_definitions(-DLIBRESSL_USE_GCM_ASSEMBLY)
+	add_definitions(-DLIBRESSL_USE_RC4_ASSEMBLY)
+	add_definitions(-DLIBRESSL_USE_SHA_ASSEMBLY)
 	add_definitions(-DOPENSSL_BN_ASM_MONT)
 	add_definitions(-DOPENSSL_BN_ASM_MONT5)
-	add_definitions(-DGHASH_ASM)
-	add_definitions(-DRSA_ASM)
 	set(CRYPTO_SRC ${CRYPTO_SRC} ${ASM_X86_64_ELF_SRC})
 endif()
 
@@ -100,14 +118,12 @@ if(HOST_ASM_MACOSX_X86_64)
 		bn/arch/amd64/bignum_sub.S
 		bn/arch/amd64/word_clz.S
 	)
-	add_definitions(-DAES_ASM)
-	add_definitions(-DBSAES_ASM)
-	add_definitions(-DVPAES_ASM)
-	add_definitions(-DOPENSSL_IA32_SSE2)
+	add_definitions(-DLIBRESSL_USE_AES_ASSEMBLY)
+	add_definitions(-DLIBRESSL_USE_BN_ASSEMBLY)
+	add_definitions(-DLIBRESSL_USE_GCM_ASSEMBLY)
+	add_definitions(-DLIBRESSL_USE_RC4_ASSEMBLY)
 	add_definitions(-DOPENSSL_BN_ASM_MONT)
 	add_definitions(-DOPENSSL_BN_ASM_MONT5)
-	add_definitions(-DGHASH_ASM)
-	add_definitions(-DRSA_ASM)
 	set(CRYPTO_SRC ${CRYPTO_SRC} ${ASM_X86_64_MACOSX_SRC})
 	set_property(SOURCE ${ASM_X86_64_MACOSX_SRC} PROPERTY XCODE_EXPLICIT_FILE_TYPE "sourcecode.asm")
 endif()
@@ -127,14 +143,12 @@ if(HOST_ASM_MASM_X86_64)
 		rc4/rc4-masm-x86_64.S
 	)
 	add_definitions(-Dendbr64=)
-	add_definitions(-DAES_ASM)
-	add_definitions(-DBSAES_ASM)
-	add_definitions(-DVPAES_ASM)
-	add_definitions(-DOPENSSL_IA32_SSE2)
+	add_definitions(-DLIBRESSL_USE_AES_ASSEMBLY)
+	#add_definitions(-DLIBRESSL_USE_BN_ASSEMBLY)
+	add_definitions(-DLIBRESSL_USE_GCM_ASSEMBLY)
+	add_definitions(-DLIBRESSL_USE_RC4_ASSEMBLY)
 	#add_definitions(-DOPENSSL_BN_ASM_MONT)
 	#add_definitions(-DOPENSSL_BN_ASM_MONT5)
-	add_definitions(-DGHASH_ASM)
-	add_definitions(-DRSA_ASM)
 	set(CRYPTO_SRC ${CRYPTO_SRC} ${ASM_X86_64_MASM_SRC})
 	set_property(SOURCE ${ASM_X86_64_MASM_SRC} PROPERTY LANGUAGE ASM_MASM)
 endif()
@@ -154,14 +168,12 @@ if(HOST_ASM_MINGW64_X86_64)
 		rc4/rc4-mingw64-x86_64.S
 	)
 	add_definitions(-Dendbr32=endbr64)
-	add_definitions(-DAES_ASM)
-	add_definitions(-DBSAES_ASM)
-	add_definitions(-DVPAES_ASM)
-	add_definitions(-DOPENSSL_IA32_SSE2)
+	add_definitions(-DLIBRESSL_USE_AES_ASSEMBLY)
+	#add_definitions(-DLIBRESSL_USE_BN_ASSEMBLY)
+	add_definitions(-DLIBRESSL_USE_GCM_ASSEMBLY)
+	add_definitions(-DLIBRESSL_USE_RC4_ASSEMBLY)
 	#add_definitions(-DOPENSSL_BN_ASM_MONT)
 	#add_definitions(-DOPENSSL_BN_ASM_MONT5)
-	add_definitions(-DGHASH_ASM)
-	add_definitions(-DRSA_ASM)
 	set(CRYPTO_SRC ${CRYPTO_SRC} ${ASM_X86_64_MINGW64_SRC})
 endif()
 

@@ -243,8 +243,13 @@ add_executable(bn_convert bn_convert.c)
 target_link_libraries(bn_convert ${OPENSSL_TEST_LIBS})
 add_platform_test(bn_convert bn_convert)
 
+# bn_ffdh
+add_executable(bn_ffdh bn_ffdh.c)
+target_link_libraries(bn_ffdh ${OPENSSL_TEST_LIBS})
+add_platform_test(bn_ffdh bn_ffdh)
+
 # bn_gcd
-add_executable(bn_gcd bn_cmp.c)
+add_executable(bn_gcd bn_gcd.c)
 target_link_libraries(bn_gcd ${OPENSSL_TEST_LIBS})
 add_platform_test(bn_gcd bn_gcd)
 
@@ -354,6 +359,7 @@ add_platform_test(cipherstest cipherstest)
 ## clienttest
 add_executable(clienttest clienttest.c)
 target_link_libraries(clienttest ${OPENSSL_TEST_LIBS})
+prepare_emscripten_test_target(clienttest)
 add_platform_test(clienttest clienttest)
 
 # cmstest
