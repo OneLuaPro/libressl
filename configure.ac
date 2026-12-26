@@ -32,6 +32,20 @@ AC_PROG_CC([cc gcc])
 AM_PROG_CC_C_O
 LT_INIT([pic-only])
 
+AC_CHECK_PROGS([PERL], [perl perl5])
+AM_CONDITIONAL([HAVE_PERL], [test "x$PERL" != x])
+AC_CACHE_CHECK([for IO::Socket::SSL::Utils],
+	[ac_cv_perl_io_socket_ssl_utils],
+	[if test "x$PERL" = x; then
+		ac_cv_perl_io_socket_ssl_utils=no
+	elif "$PERL" -MIO::Socket::SSL::Utils -e 1 >/dev/null 2>&1; then
+		ac_cv_perl_io_socket_ssl_utils=yes
+	else
+		ac_cv_perl_io_socket_ssl_utils=no
+	fi])
+AM_CONDITIONAL([HAVE_PERL_IO_SOCKET_SSL_UTILS],
+	[test "x$ac_cv_perl_io_socket_ssl_utils" = xyes])
+
 CHECK_OS_OPTIONS
 
 CHECK_C_HARDENING_OPTIONS
@@ -80,8 +94,8 @@ AS_CASE([$host_cpu],
 	[*arm*], [host_cpu=arm],
 	[*amd64*], [host_cpu=x86_64 HOSTARCH=intel],
 	[i?86], [host_cpu=i386 HOSTARCH=intel enable_asm=no],
-	[mips64*], [host_cpu=mips64 enable_asm=no],
-	[mips*], [host_cpu=mips enable_asm=no],
+	[mips64*], [host_cpu=mips64 enable_asm=${enable_asm-no}],
+	[mips*], [host_cpu=mips enable_asm=${enable_asm-no}],
 	[powerpc*], [host_cpu=powerpc],
 	[ppc64*], [host_cpu=powerpc64],
 	[x86_64], [HOSTARCH=intel]
@@ -122,6 +136,8 @@ AM_CONDITIONAL([HOST_ASM_ELF_MIPS],
     [test "x$HOST_ABI" = "xelf" -a "$host_cpu" = "mips" -a "x$enable_asm" != "xno"])
 AM_CONDITIONAL([HOST_ASM_ELF_MIPS64],
     [test "x$HOST_ABI" = "xelf" -a "$host_cpu" = "mips64" -a "x$enable_asm" != "xno"])
+AM_CONDITIONAL([HOST_ASM_ELF_RISCV64],
+    [test "x$HOST_ABI" = "xelf" -a "$host_cpu" = "riscv64" -a "x$enable_asm" != "xno"])
 AM_CONDITIONAL([HOST_ASM_ELF_X86_64],
     [test "x$HOST_ABI" = "xelf" -a "$host_cpu" = "x86_64" -a "x$enable_asm" != "xno"])
 AM_CONDITIONAL([HOST_ASM_MACOSX_X86_64],

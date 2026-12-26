@@ -68,7 +68,7 @@ file(TO_NATIVE_PATH ${CMAKE_CURRENT_SOURCE_DIR} TEST_SOURCE_DIR)
 function(prepare_emscripten_test_target TARGET_NAME)
 	if(EMSCRIPTEN)
 		set_target_properties(${TARGET_NAME} PROPERTIES LINK_FLAGS
-			"-sALLOW_MEMORY_GROWTH --preload-file ${TEST_SOURCE_DIR} ")
+			"-sALLOW_MEMORY_GROWTH -sNODERAWFS=1")
 	endif()
 endfunction()
 
@@ -283,6 +283,15 @@ add_executable(bn_mont bn_mont.c)
 target_link_libraries(bn_mont ${OPENSSL_TEST_LIBS})
 add_platform_test(bn_mont bn_mont)
 
+# bn_mul_div is mostly benchmark code with non-standard timing dependencies,
+# while the non-benchmark test coverage is not worth the cross-platform fallout.
+# # bn_mul_div
+# if(NOT (WIN32 OR EMSCRIPTEN OR SOLARIS))
+# 	add_executable(bn_mul_div bn_mul_div.c)
+# 	target_link_libraries(bn_mul_div ${OPENSSL_TEST_LIBS})
+# 	add_platform_test(bn_mul_div bn_mul_div)
+# endif()
+
 # bn_primes
 add_executable(bn_primes bn_primes.c)
 target_link_libraries(bn_primes ${OPENSSL_TEST_LIBS})
@@ -333,8 +342,30 @@ add_executable(bytestringtest bytestringtest.c)
 target_link_libraries(bytestringtest ${OPENSSL_TEST_LIBS})
 add_platform_test(bytestringtest bytestringtest)
 
-# callback
-# callbackfailures
+# x509_callbacks
+add_executable(callback callback.c)
+target_link_libraries(callback ${OPENSSL_TEST_LIBS})
+add_executable(callbackfailures callbackfailures.c)
+target_link_libraries(callbackfailures ${OPENSSL_TEST_LIBS})
+add_executable(expirecallback expirecallback.c)
+target_link_libraries(expirecallback ${OPENSSL_TEST_LIBS})
+add_dependencies(callback openssl)
+if(NOT WIN32 AND NOT EMSCRIPTEN AND PERL_EXECUTABLE)
+	add_test(NAME x509_callbacks COMMAND
+	    ${CMAKE_CURRENT_SOURCE_DIR}/x509_callbacks.sh
+	    $<TARGET_FILE:callback>
+	    $<TARGET_FILE:callbackfailures>
+	    $<TARGET_FILE:expirecallback>
+	    $<TARGET_FILE:openssl>)
+	set_tests_properties(x509_callbacks PROPERTIES
+	    ENVIRONMENT "srcdir=${TEST_SOURCE_DIR};PERL=${PERL_EXECUTABLE}"
+	    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+	# These tests use the same certificate corpus as x509_verify and can
+	# exceed the range of a 32-bit time_t.
+	if(SMALL_TIME_T)
+		set_property(TEST x509_callbacks PROPERTY WILL_FAIL TRUE)
+	endif()
+endif()
 
 # casttest
 add_executable(casttest casttest.c)
@@ -415,6 +446,16 @@ add_platform_test(dsatest dsatest)
 # 	set_tests_properties(dtlstest PROPERTIES ENVIRONMENT "srcdir=${TEST_SOURCE_DIR}")
 # endif()
 
+# dtls_handshake_msg_test
+add_executable(dtls_handshake_msg_test dtls_handshake_msg_test.c)
+target_link_libraries(dtls_handshake_msg_test ${OPENSSL_TEST_LIBS})
+add_platform_test(dtls_handshake_msg_test dtls_handshake_msg_test)
+
+# dtls_wire_test
+add_executable(dtls_wire_test dtls_wire_test.c)
+target_link_libraries(dtls_wire_test ${OPENSSL_TEST_LIBS})
+add_platform_test(dtls_wire_test dtls_wire_test)
+
 # ecc_cdh
 add_executable(ecc_cdh ecc_cdh.c)
 target_link_libraries(ecc_cdh ${OPENSSL_TEST_LIBS})
@@ -483,8 +524,6 @@ add_platform_test(evp_test evp_test)
 add_executable(exdata_test exdata_test.c)
 target_link_libraries(exdata_test ${OPENSSL_TEST_LIBS})
 add_platform_test(exdata_test exdata_test)
-
-# expirecallback.c
 
 # explicit_bzero
 # SA_ONSTACK is unavailable on Windows, sigsuspend is unavailable on Emscripten
@@ -591,6 +630,11 @@ add_executable(mlkem_unittest mlkem_unittest.c mlkem_tests_util.c)
 target_link_libraries(mlkem_unittest ${OPENSSL_TEST_LIBS})
 prepare_emscripten_test_target(mlkem_unittest)
 add_platform_test(mlkem_unittest mlkem_unittest)
+
+# name_constraints_test
+add_executable(name_constraints_test name_constraints_test.c ${TEST_HELPER_SRC})
+target_link_libraries(name_constraints_test ${OPENSSL_TEST_LIBS})
+add_platform_test(name_constraints_test name_constraints_test)
 
 # objectstest
 add_executable(objectstest objectstest.c)
@@ -764,15 +808,46 @@ else()
 endif()
 set_tests_properties(shutdowntest PROPERTIES ENVIRONMENT "srcdir=${TEST_SOURCE_DIR}")
 
-# signertest
-# Emscripten does not support socketpair syscall.
+# signertest and tlstest are the only consumers of compat/pipe2.c and
+# compat/socketpair.c; check for both here since they're needed by both
+# targets below.
+# Emscripten does not support the socketpair syscall.
 if(NOT (CMAKE_SYSTEM_NAME MATCHES "WindowsStore" OR EMSCRIPTEN))
-	set(SIGNERTEST_SRC signertest.c)
-	check_symbol_exists(pipe2 "fcntl.h;unistd.h" HAVE_PIPE2)
+	# Apple platforms declare and export pipe2 even if the build OS doesn't
+	# implement it, which links fine but traps at runtime.
+	if(CMAKE_CROSSCOMPILING)
+		set(HAVE_PIPE2 FALSE)
+	else()
+		check_c_source_runs("
+			#include <unistd.h>
+			#include <fcntl.h>
+			int main(void) {
+				int fildes[2];
+				return pipe2(fildes, O_CLOEXEC) != 0;
+			}"
+			HAVE_PIPE2)
+	endif()
 	if(HAVE_PIPE2)
 		add_definitions(-DHAVE_PIPE2)
-	else()
+	endif()
+
+	check_c_source_compiles("
+		#include <sys/socket.h>
+		#if !defined(SOCK_NONBLOCK) || !defined(SOCK_CLOEXEC)
+		#error missing socket flags
+		#endif
+		int main(void) { return 0; }"
+		HAVE_SOCK_FLAGS)
+endif()
+
+# signertest
+if(NOT (CMAKE_SYSTEM_NAME MATCHES "WindowsStore" OR EMSCRIPTEN))
+	set(SIGNERTEST_SRC signertest.c)
+	if(NOT HAVE_PIPE2)
 		set(SIGNERTEST_SRC ${SIGNERTEST_SRC} compat/pipe2.c)
+	endif()
+	if(NOT HAVE_SOCK_FLAGS)
+		set(SIGNERTEST_SRC ${SIGNERTEST_SRC} compat/socketpair.c)
 	endif()
 
 	set_source_files_properties(signertest.c PROPERTIES COMPILE_FLAGS
@@ -805,6 +880,11 @@ target_link_libraries(ssl_get_shared_ciphers ${OPENSSL_TEST_LIBS})
 prepare_emscripten_test_target(ssl_get_shared_ciphers)
 add_platform_test(ssl_get_shared_ciphers ssl_get_shared_ciphers)
 
+# ssl_kex
+add_executable(ssl_kex ssl_kex.c)
+target_link_libraries(ssl_kex ${OPENSSL_TEST_LIBS})
+add_platform_test(ssl_kex ssl_kex)
+
 # ssl_methods
 add_executable(ssl_methods ssl_methods.c)
 target_link_libraries(ssl_methods ${OPENSSL_TEST_LIBS})
@@ -820,10 +900,38 @@ add_executable(ssl_verify_param ssl_verify_param.c)
 target_link_libraries(ssl_verify_param ${OPENSSL_TEST_LIBS})
 add_platform_test(ssl_verify_param ssl_verify_param)
 
+# ssl_verify
+add_executable(ssl_verify ssl_verify.c)
+target_link_libraries(ssl_verify ${OPENSSL_TEST_LIBS})
+prepare_emscripten_test_target(ssl_verify)
+if(HAVE_PERL_IO_SOCKET_SSL_UTILS)
+	if(WIN32)
+		add_test(NAME ssl_verify COMMAND
+		    ${CMAKE_CURRENT_SOURCE_DIR}/ssl_verify.bat
+		    $<TARGET_FILE:ssl_verify>)
+	else()
+		add_test(NAME ssl_verify COMMAND
+		    ${CMAKE_CURRENT_SOURCE_DIR}/ssl_verify.sh
+		    $<TARGET_FILE:ssl_verify>)
+	endif()
+	set_tests_properties(ssl_verify PROPERTIES
+	    ENVIRONMENT "srcdir=${TEST_SOURCE_DIR};PERL=${PERL_EXECUTABLE}"
+	    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+endif()
+
 # ssl_versions
 add_executable(ssl_versions ssl_versions.c)
 target_link_libraries(ssl_versions ${OPENSSL_TEST_LIBS})
 add_platform_test(ssl_versions ssl_versions)
+
+# ssl_tlstest
+add_executable(ssl_tlstest ssl_tlstest.c)
+target_link_libraries(ssl_tlstest ${OPENSSL_TEST_LIBS})
+prepare_emscripten_test_target(ssl_tlstest)
+add_platform_test(ssl_tlstest $<TARGET_FILE:ssl_tlstest>
+    ${CMAKE_CURRENT_SOURCE_DIR}/server1-rsa.pem
+    ${CMAKE_CURRENT_SOURCE_DIR}/server1-rsa-chain.pem
+    ${CMAKE_CURRENT_SOURCE_DIR}/ca-root-rsa.pem)
 
 # ssltest
 add_executable(ssltest ssltest.c)
@@ -884,11 +992,11 @@ add_platform_test(tlslegacytest tlslegacytest)
 # Emscripten does not support socketpair syscall.
 if(NOT (CMAKE_SYSTEM_NAME MATCHES "WindowsStore" OR EMSCRIPTEN))
 	set(TLSTEST_SRC tlstest.c)
-	check_symbol_exists(pipe2 "fcntl.h;unistd.h" HAVE_PIPE2)
-	if(HAVE_PIPE2)
-		add_definitions(-DHAVE_PIPE2)
-	else()
+	if(NOT HAVE_PIPE2)
 		set(TLSTEST_SRC ${TLSTEST_SRC} compat/pipe2.c)
+	endif()
+	if(NOT HAVE_SOCK_FLAGS)
+		set(TLSTEST_SRC ${TLSTEST_SRC} compat/socketpair.c)
 	endif()
 
 	add_executable(tlstest ${TLSTEST_SRC})
@@ -921,6 +1029,23 @@ add_executable(valid_handshakes_terminate valid_handshakes_terminate.c)
 target_link_libraries(valid_handshakes_terminate ${OPENSSL_TEST_LIBS})
 add_platform_test(valid_handshakes_terminate valid_handshakes_terminate)
 
+# x509_verify
+add_executable(x509_verify x509_verify.c)
+target_link_libraries(x509_verify ${OPENSSL_TEST_LIBS})
+add_dependencies(x509_verify openssl)
+if(NOT WIN32 AND NOT EMSCRIPTEN AND PERL_EXECUTABLE)
+	add_test(NAME x509_verify COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/x509_verify.sh
+	    $<TARGET_FILE:x509_verify> $<TARGET_FILE:openssl>)
+	set_tests_properties(x509_verify PROPERTIES
+	    ENVIRONMENT "srcdir=${TEST_SOURCE_DIR};PERL=${PERL_EXECUTABLE}"
+	    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+	# This test depends on certificate times that can exceed 32-bit time_t
+	# range, so match the existing time tests and expect failure there.
+	if(SMALL_TIME_T)
+		set_property(TEST x509_verify PROPERTY WILL_FAIL TRUE)
+	endif()
+endif()
+
 # verifytest
 add_executable(verifytest verifytest.c)
 target_link_libraries(verifytest ${LIBTLS_TEST_LIBS})
@@ -946,6 +1071,11 @@ add_executable(x509_asn1 x509_asn1.c)
 target_link_libraries(x509_asn1 ${OPENSSL_TEST_LIBS})
 prepare_emscripten_test_target(x509_asn1)
 add_platform_test(x509_asn1 x509_asn1)
+
+# x509_crl
+add_executable(x509_crl x509_crl.c)
+target_link_libraries(x509_crl ${OPENSSL_TEST_LIBS})
+add_platform_test(x509_crl x509_crl)
 
 # x509_extensions_test
 add_executable(x509_extensions_test x509_extensions_test.c)
