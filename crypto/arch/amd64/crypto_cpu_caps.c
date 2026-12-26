@@ -22,6 +22,19 @@
 #include "crypto_arch.h"
 #include "x86_arch.h"
 
+/*
+ * clang-cl and Intel icx do not define __GNUC__ on Windows, but they know the
+ * same inline assembly. MSVC has none on x64, it needs intrinsics.
+ */
+#if !defined(OPENSSL_NO_ASM)
+#if defined(__GNUC__) || defined(__clang__)
+#define CPU_CAPS_GNU_ASM
+#elif defined(_MSC_VER)
+#define CPU_CAPS_MSVC
+#include <intrin.h>
+#endif
+#endif
+
 /* Legacy architecture specific capabilities, used by perlasm. */
 uint64_t OPENSSL_ia32cap_P;
 
@@ -37,8 +50,16 @@ cpuid(uint32_t eax, uint32_t *out_eax, uint32_t *out_ebx, uint32_t *out_ecx,
 {
 	uint32_t ebx = 0, ecx = 0, edx = 0;
 
-#if defined(__GNUC__) && !defined(OPENSSL_NO_ASM)
+#if defined(CPU_CAPS_GNU_ASM)
 	__asm__ ("cpuid": "+a"(eax), "+b"(ebx), "+c"(ecx), "+d"(edx));
+#elif defined(CPU_CAPS_MSVC)
+	int regs[4];
+
+	__cpuidex(regs, eax, ecx);
+	eax = regs[0];
+	ebx = regs[1];
+	ecx = regs[2];
+	edx = regs[3];
 #else
 	eax = 0;
 #endif
@@ -58,8 +79,13 @@ xgetbv(uint32_t ecx, uint32_t *out_eax, uint32_t *out_edx)
 {
 	uint32_t eax = 0, edx = 0;
 
-#if defined(__GNUC__) && !defined(OPENSSL_NO_ASM)
+#if defined(CPU_CAPS_GNU_ASM)
 	__asm__ ("xgetbv": "+a"(eax), "+c"(ecx), "+d"(edx));
+#elif defined(CPU_CAPS_MSVC)
+	unsigned __int64 xcr = _xgetbv(ecx);
+
+	eax = (uint32_t)xcr;
+	edx = (uint32_t)(xcr >> 32);
 #endif
 
 	if (out_eax != NULL)
